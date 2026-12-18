@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>SkyShift</title>
+<meta name="claude:search" content="SkyShift is a 3D open-world driving and flying game in the browser. You drive a sports car around a generated island with a city, mountains, a lake and an airport, then transform it into a plane mid-drive and fly. Live weather (rain, snow, fog, storms with lightning, sandstorm), a day and night cycle, coins, a ring race, drifting, nitro and synthesized engine sound. Similar to arcade open-world racers and flight games.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#fff;--glass:rgba(10,14,20,.58);--line:rgba(255,255,255,.14);--acc:#ff5436;--acc2:#ffd23f;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#87a9c8;color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hd{font-family:"Chakra Petch",Inter,sans-serif}
+.panel{background:var(--glass);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px}
+button,select,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;display:none}
+#stats{position:absolute;top:14px;left:14px;padding:10px 14px;min-width:210px}
+#mode{display:inline-block;font-weight:700;font-size:13px;letter-spacing:.04em;padding:3px 10px;border-radius:99px;background:var(--acc);color:#fff}
+#mode.plane{background:#2f8cff}
+#stats .row{display:flex;justify-content:space-between;gap:16px;font-size:14px;margin-top:6px}
+#stats .row b{font-family:"Chakra Petch";font-weight:600;font-size:16px}
+#mini{position:absolute;top:14px;right:14px;width:190px;height:190px;border-radius:14px;border:1px solid var(--line);background:#123}
+#gear{position:absolute;top:214px;right:14px;pointer-events:auto;width:44px;height:44px;border-radius:12px;cursor:pointer;font-size:20px}
+#speedo{position:absolute;right:14px;bottom:14px;width:210px;height:210px}
+#nitro{position:absolute;right:232px;bottom:22px;width:14px;height:120px;border-radius:8px;overflow:hidden;background:rgba(0,0,0,.45);border:1px solid var(--line)}
+#nitro i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#7ee0ff,#2f8cff);height:100%}
+#toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);text-align:center;font-family:"Chakra Petch";font-weight:700;font-size:30px;text-shadow:0 2px 12px rgba(0,0,0,.6);white-space:nowrap;transition:opacity .4s}
+#sub{position:absolute;left:50%;top:calc(22% + 44px);transform:translateX(-50%);font-size:16px;text-shadow:0 1px 8px rgba(0,0,0,.7);transition:opacity .4s;white-space:nowrap}
+#race{position:absolute;left:50%;top:14px;transform:translateX(-50%);padding:6px 18px;font-family:"Chakra Petch";font-size:22px;font-weight:700;display:none}
+#keys{position:absolute;left:14px;bottom:14px;padding:10px 14px;font-size:13px;max-width:330px}
+#keys kbd{font-family:"Chakra Petch";font-weight:600;background:rgba(255,255,255,.14);border-radius:5px;padding:0 6px;margin-right:2px}
+#keys p{margin:3px 0}
+#warn{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);color:var(--acc2);font-family:"Chakra Petch";font-weight:700;font-size:20px;text-shadow:0 1px 8px #000;display:none}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none}
+@media(max-width:700px){#keys{display:none}#mini{width:130px;height:130px}#gear{top:152px}#speedo{width:150px;height:150px;bottom:auto;top:200px}#nitro{display:none}#toast{font-size:22px}}
+</style>
+<div id="hud">
+  <div id="stats" class="panel">
+    <span id="mode" class="hd">CAR</span>
+    <div class="row"><span>Weather</span><b id="hWeather">Clear</b></div>
+    <div class="row"><span>Time</span><b id="hTime">12:00</b></div>
+    <div class="row"><span>Score</span><b id="hScore">0</b></div>
+    <div class="row"><span>Coins</span><b id="hCoins">0 / 0</b></div>
+  </div>
+  <canvas id="mini" width="380" height="380"></canvas>
+  <button id="gear" class="panel" aria-label="Settings">⚙</button>
+  <div id="race" class="panel"></div>
+  <canvas id="speedo" width="420" height="420"></canvas>
+  <div id="nitro"><i id="nitroBar"></i></div>
+  <div id="toast"></div><div id="sub"></div>
+  <div id="warn">Turn back — leaving the island</div>
+  <div id="keys" class="panel">
+    <p><kbd>W A S D</kbd> drive / fly &nbsp;<kbd>Space</kbd> handbrake</p>
+    <p><kbd>T</kbd> transform &nbsp;<kbd>Shift</kbd> nitro / throttle up &nbsp;<kbd>Z</kbd> throttle down</p>
+    <p><kbd>Q E</kbd> rudder &nbsp;<kbd>C</kbd> camera &nbsp;<kbd>L</kbd> lights &nbsp;<kbd>R</kbd> reset</p>
+    <p><kbd>1–7</kbd> weather &nbsp;<kbd>N</kbd> skip time &nbsp;<kbd>G</kbd> ring race &nbsp;<kbd>M</kbd> mute &nbsp;<kbd>I</kbd> hide</p>
+  </div>
+</div>
+<div id="flash"></div>
+
+<style>
+#menu{position:fixed;top:14px;right:216px;width:300px;max-height:calc(100% - 28px);overflow:auto;padding:16px;display:none;z-index:5}
+#menu h3{margin:0 0 10px;font-family:"Chakra Petch";font-size:18px}
+#menu h4{margin:14px 0 6px;font-size:13px;font-weight:600;opacity:.75}
+.wx{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.wx button,.btn{min-height:40px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.08);cursor:pointer;font-size:13px}
+.wx button.on{background:var(--acc);border-color:var(--acc)}
+.btn{width:100%;margin-top:8px;font-weight:600}
+.btn.main{background:var(--acc);border-color:var(--acc)}
+#menu label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0;font-size:14px}
+#menu input[type=range]{width:150px;accent-color:var(--acc)}
+select{background:#1c232d;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:14px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+@media(max-width:700px){#menu{right:14px;left:14px;width:auto}}
+</style>
+<div id="menu" class="panel">
+  <h3>Settings</h3>
+  <h4>Weather</h4>
+  <div class="wx" id="wxBtns"></div>
+  <h4>Time of day</h4>
+  <label>Hour <input type="range" id="tod" min="0" max="24" step="0.1" value="13"></label>
+  <label>Day/night cycle <input type="checkbox" id="cycle" checked></label>
+  <label>Auto weather <input type="checkbox" id="autoWx"></label>
+  <h4>Graphics &amp; sound</h4>
+  <label>Quality <select id="quality"><option value="low">Low</option><option value="med" selected>Medium</option><option value="high">High</option></select></label>
+  <label>Volume <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7"></label>
+  <button class="btn main" id="raceBtn">Start ring race</button>
+  <button class="btn" id="camBtn">Change camera</button>
+  <button class="btn" id="resetBtn">Reset vehicle</button>
+</div>
+
+<style>
+#start{position:fixed;inset:0;display:grid;place-items:center;z-index:10;background:linear-gradient(180deg,rgba(8,12,18,.15),rgba(8,12,18,.7));padding:16px}
+#card{width:min(560px,100%);padding:26px 28px}
+#card h1{margin:0;font-family:"Chakra Petch";font-size:52px;line-height:1.05;font-weight:700}
+#card h1 span{color:var(--acc)}
+#card p.lead{margin:10px 0 16px;font-size:16px;opacity:.9}
+#feat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px;font-size:14px;margin:0 0 18px;padding:0;list-style:none}
+#feat li::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--acc);margin-right:8px}
+#play{width:100%;min-height:52px;border:0;border-radius:12px;background:var(--acc);font-family:"Chakra Petch";font-size:22px;font-weight:700;cursor:pointer}
+#play:disabled{opacity:.6;cursor:wait}
+#load{margin-top:12px;font-size:14px;opacity:.85;min-height:20px}
+#bar{height:6px;border-radius:4px;background:rgba(255,255,255,.15);overflow:hidden;margin-top:6px}
+#bar i{display:block;height:100%;width:0;background:var(--acc2);transition:width .2s}
+#startQ{display:flex;gap:10px;align-items:center;margin:0 0 14px;font-size:14px}
+</style>
+<div id="start">
+  <div id="card" class="panel">
+    <h1>Sky<span>Shift</span></h1>
+    <p class="lead">Drive a sports car across a living island, then hit <b>T</b> and turn it into a plane — on the road, mid-jump or even on the water.</p>
+    <ul id="feat">
+      <li>Car ⇄ plane transform</li><li>7 live weather types</li>
+      <li>Day &amp; night cycle</li><li>City, mountains, lake, airport</li>
+      <li>Drift, nitro &amp; air-time points</li><li>Coins and a timed ring race</li>
+      <li>Amphibious car &amp; seaplane</li><li>Parachute if you bail mid-air</li>
+    </ul>
+    <div id="startQ">Graphics <select id="q0"><option value="low">Low (fastest)</option><option value="med" selected>Medium</option><option value="high">High (shadows + glow)</option></select></div>
+    <button id="play" disabled>Building world…</button>
+    <div id="load">Loading 3D engine…</div>
+    <div id="bar"><i id="barFill"></i></div>
+  </div>
+</div>
+
+<style>
+#touch{position:fixed;inset:auto 0 0 0;height:180px;display:none;pointer-events:none;z-index:4}
+#touch button{position:absolute;pointer-events:auto;width:64px;height:64px;border-radius:50%;border:1px solid var(--line);background:rgba(10,14,20,.5);font-family:"Chakra Petch";font-weight:700;font-size:18px}
+#touch button.act{background:var(--acc)}
+</style>
+<div id="touch">
+  <button data-k="ArrowLeft" style="left:16px;bottom:40px">◀</button>
+  <button data-k="ArrowRight" style="left:92px;bottom:40px">▶</button>
+  <button data-k="KeyW" style="right:16px;bottom:96px">▲</button>
+  <button data-k="KeyS" style="right:16px;bottom:20px">▼</button>
+  <button data-k="ShiftLeft" style="right:92px;bottom:96px;font-size:13px">BOOST</button>
+  <button data-k="KeyZ" style="right:92px;bottom:20px;font-size:13px">THR−</button>
+  <button data-k="KeyT" style="right:168px;bottom:58px">T</button>
+  <button data-k="Space" style="left:54px;bottom:112px;font-size:12px">BRAKE</button>
+</div>
+
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+<script type="module" src="js/main.js"></script>
+<script>
+setTimeout(function () {
+  var l = document.getElementById('load');
+  if (l && /^Loading 3D/.test(l.textContent)) l.textContent = "The 3D engine didn't load. Check your internet connection, then reload the page.";
+}, 20000);
+</script>
+</body>
+</html>
